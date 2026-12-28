@@ -1,0 +1,7 @@
+.env
+.env.*
+.claude/
+# your own search results: keep them out of the public repo
+apartment-search/
+.DS_Store
+Thumbs.db

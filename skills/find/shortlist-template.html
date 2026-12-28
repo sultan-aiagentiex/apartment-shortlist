@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apartment shortlist</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<!-- The map is optional: if these two files cannot load, the page hides it and works as before. -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
+<style>
+/* Direction: an instrument panel, not a poster. One neutral ramp, hairline rules, no gradients, glows or glass.
+   Colour is reserved for meaning (fits / ask / misses) and for the photos and map. Numbers are set in mono so they line up. */
+:root {
+  color-scheme: dark;
+  --bg: #0b0c0e; --surface: #111316; --raise: #171a1e; --line: #24282e; --line-2: #343941;
+  --ink: #edeef0; --mut: #8d939c;
+  --ok: #4cc38a; --ask: #e2a23b; --no: #f0695a;
+  --ok-bg: rgba(76, 195, 138, .1); --ask-bg: rgba(226, 162, 59, .1); --no-bg: rgba(240, 105, 90, .1);
+  --sans: "IBM Plex Sans", system-ui, "Segoe UI", Roboto, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --r: 6px;
+}
+:root[data-theme=light] {
+  color-scheme: light;
+  --bg: #f7f7f5; --surface: #ffffff; --raise: #f1f1ee; --line: #e2e2dd; --line-2: #c9c9c2;
+  --ink: #101113; --mut: #62676f;
+  --ok: #0f7a4f; --ask: #955f00; --no: #c0392b;
+  --ok-bg: rgba(15, 122, 79, .08); --ask-bg: rgba(149, 95, 0, .09); --no-bg: rgba(192, 57, 43, .08);
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); overflow-x: clip; -webkit-font-smoothing: antialiased; }
+h1, h2 { margin: 0; font-weight: 600; text-wrap: balance; }
+a { color: inherit; }
+button, select { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.w { margin: 0 auto; padding: 0 clamp(16px, 2.4vw, 56px); }
+.lab, .eyebrow, .asked, .rules small, .tile span, .lr.hd .lh, .cmp tbody th, .note b, .bt { font: 500 11px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mut); }
+
+/* Header: the result, then the brief it was judged against. */
+header { border-bottom: 1px solid var(--line); padding: 28px 0 26px; }
+.eyebrow { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 16px; margin-bottom: 18px; }
+.eyebrow > span:last-child { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+header h1 { font-size: clamp(28px, 3.6vw, 52px); line-height: 1.05; letter-spacing: -.03em; max-width: 22ch; }
+header p { margin: 12px 0 0; max-width: 62ch; color: var(--mut); font-size: 16px; }
+.asked { margin: 26px 0 8px; }
+.rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--surface); }
+.rules div { box-shadow: 0 0 0 1px var(--line); padding: 12px 14px; }
+.rules b { display: block; font-size: 16px; font-weight: 600; margin-top: 4px; }
+.rules span { display: block; font-size: 13px; color: var(--mut); }
+.theme { font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); background: none; border: 1px solid var(--line-2); border-radius: var(--r); min-height: 36px; padding: 0 12px; }
+.theme:hover { background: var(--raise); }
+
+main { padding: 0 0 48px; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 18px; overflow-x: auto; }
+.tabs button { flex: none; font-size: 14px; font-weight: 500; min-height: 48px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--mut); white-space: nowrap; }
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-current] { color: var(--ink); border-bottom-color: var(--ink); }
+
+/* Overview: map beside the three counts. */
+/* Headline and counts on one side, the map on the other, so a wide screen has no empty half. */
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 32px; align-items: stretch; }
+.hero:has(.over.nomap) { grid-template-columns: 1fr; }
+.hl { display: flex; flex-direction: column; } .hl p { margin-bottom: 20px; } .hl .sum { margin-top: auto; }
+.over.nomap { display: none; }
+#map { height: 100%; min-height: 340px; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--surface); z-index: 0; }
+.sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.tile { display: grid; grid-template-columns: 1fr; align-content: start; text-align: left; border: 0; background: var(--surface); padding: 14px 16px; }
+.tile:hover { background: var(--raise); }
+.tile b { font: 500 40px/1 var(--mono); letter-spacing: -.04em; margin-bottom: 8px; }
+.tile::after { content: ""; width: 28px; height: 3px; border-radius: 2px; margin-top: 8px; }
+.tile.fit::after { background: var(--ok); } .tile.ask::after { background: var(--ask); } .tile.miss::after { background: var(--no); }
+.tile[aria-pressed=true] { background: var(--raise); box-shadow: inset 3px 0 0 var(--ink); }
+
+.bar2 { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+.chip, select, .vw, .act { font-size: 13px; min-height: 40px; padding: 0 12px; border-radius: var(--r); border: 1px solid var(--line-2); background: none; }
+.chip:hover, .vw:hover, .act:hover, select:hover { background: var(--raise); }
+.chip[aria-pressed=true], .vw[aria-pressed=true], .act.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+select { background: var(--surface); padding-right: 6px; }
+select option { background: var(--surface); color: var(--ink); }
+.vbox { display: inline-flex; }
+.vw { border-radius: 0; margin-left: -1px; }
+.vw:first-child { border-radius: var(--r) 0 0 var(--r); margin-left: 0; } .vw:last-child { border-radius: 0 var(--r) var(--r) 0; }
+.cnt { margin-left: auto; font: 500 11px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mut); }
+.fbox { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.fbox[hidden] { display: none; }
+
+/* Cards */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; }
+.c { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.c:hover { border-color: var(--line-2); }
+.c.avoid { border-color: var(--no); }
+.ph { position: relative; margin: -16px -16px 0; aspect-ratio: 16 / 10; background: var(--raise); border-bottom: 1px solid var(--line); border-radius: 5px 5px 0 0; overflow: hidden; display: grid; place-items: center; color: var(--mut); font-size: 13px; }
+.ph > span:first-child { padding: 0 16px; text-align: center; }
+.ph img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ph .num { position: absolute; left: 10px; top: 10px; z-index: 1; }
+.pin { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font: 600 12px/1 var(--mono); color: #0b0c0e; border: 2px solid #0b0c0e; }
+.pin.fit { background: #4cc38a; } .pin.ask { background: #e2a23b; } .pin.miss { background: #f0695a; }
+.pin.place { box-shadow: 0 0 0 1px #0b0c0e; position: absolute; left: 0; top: 0; width: auto; height: auto; padding: 4px 8px; border-radius: 4px; white-space: nowrap; background: #edeef0; color: #0b0c0e; border: 0; font: 600 11px/1.2 var(--mono); letter-spacing: .04em; }
+.pdot { position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: 50%; background: #edeef0; border: 2px solid #0b0c0e; }
+
+.verdict { display: flex; gap: 8px; align-items: baseline; font-size: 14px; font-weight: 500; padding-inline-start: 10px; border-inline-start: 3px solid var(--mut); }
+.verdict span[aria-hidden] { font: 600 12px/1 var(--mono); }
+.verdict.fit { border-color: var(--ok); color: var(--ok); } .verdict.ask { border-color: var(--ask); color: var(--ask); }
+.verdict.miss, .verdict.gone { border-color: var(--no); color: var(--no); }
+.c h2 { font-size: 19px; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.meta, .badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.c h2 + .meta { margin-top: 8px; }
+.b { font: 500 10.5px/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; border: 1px solid var(--line-2); border-radius: 4px; padding: 4px 6px; color: var(--mut); max-width: 100%; overflow-wrap: anywhere; }
+.b.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.b.check { color: var(--ask); border-color: color-mix(in srgb, var(--ask) 45%, transparent); }
+.b.avoid, .b.old { color: var(--no); border-color: color-mix(in srgb, var(--no) 45%, transparent); }
+.b.new { color: var(--bg); background: var(--ink); border-color: var(--ink); }
+.b.src { color: var(--ink); }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--mut); padding: 10px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.facts b { font: 500 14px/1 var(--mono); color: var(--ink); }
+.sub { font-size: 13px; color: var(--mut); }
+.i { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; vertical-align: -2.5px; margin-right: 6px; }
+.facts span { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; overflow-wrap: anywhere; } .facts .i { margin: 0; }
+.reqs .i, .rules .i, .note .i { color: var(--mut); }
+.u > .i { width: 18px; height: 18px; margin: 1px 0 0; } .u.y > .i { color: var(--ok); } .u.n > .i { color: var(--no); } .u.q > .i { color: var(--ask); }
+
+.cost .big { font: 500 34px/1 var(--mono); letter-spacing: -.04em; }
+.cost .big.unk { font: 500 20px/1.2 var(--sans); letter-spacing: 0; }
+.cost .big small { font: 400 13px/1 var(--sans); letter-spacing: 0; color: var(--mut); margin-left: 4px; }
+.cost .how { font-size: 13px; margin-top: 8px; color: var(--mut); }
+.cost .win { font-size: 13px; color: var(--mut); }
+.cost .avg { font: 500 12px/1.5 var(--mono); color: var(--mut); margin-top: 6px; } .cost .avg.lo { color: var(--ok); }
+.cost.ok .how { color: var(--ok); }
+.cost.over .big { color: var(--no); }
+.promo { font-size: 13px; padding: 8px 10px; border: 1px dashed var(--line-2); border-radius: var(--r); }
+
+.reqs { list-style: none; margin: 0; padding: 0; font-size: 14px; border-top: 1px solid var(--line); }
+.reqs li { display: grid; grid-template-columns: 16px fit-content(50%) minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.reqs li span.m { font: 600 13px/1 var(--mono); }
+.reqs .ok span.m { color: var(--ok); } .reqs .no span.m { color: var(--no); } .reqs .ask span.m, .reqs .near span.m { color: var(--ask); }
+.reqs .v { font: 500 13px/1.4 var(--mono); text-align: right; overflow-wrap: anywhere; }
+.reqs .no .v { color: var(--no); }
+.reqs small { display: block; font-size: 12px; color: var(--mut); }
+
+.ut { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.u { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; font-size: 12px; line-height: 1.35; color: var(--mut); background: var(--surface); }
+.u:last-child { grid-column-end: -1; }
+.u b { color: var(--ink); font-weight: 500; font-size: 13px; }
+.ic { font: 600 13px/1.4 var(--mono); }
+.u.y .ic { color: var(--ok); } .u.n .ic { color: var(--no); } .u.q .ic { color: var(--ask); }
+.u.n span:last-child, .u.q span:last-child { color: inherit; }
+.note { font-size: 14px; margin: 0; }
+.note b { display: block; margin-bottom: 4px; }
+
+.trust { font-size: 13px; border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; }
+.trust.check { border-color: color-mix(in srgb, var(--ask) 40%, transparent); } .trust.avoid { border-color: var(--no); }
+details.trust summary { cursor: pointer; font-weight: 500; }
+details.trust[open] summary { margin-bottom: 8px; }
+.trust ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; }
+.trust li { display: grid; grid-template-columns: 14px 1fr; gap: 8px; color: var(--mut); }
+.trust p.self { margin: 10px 0 6px; font-weight: 500; color: var(--ink, inherit); } .trust a { color: inherit; text-decoration: underline; }
+.trust li span:first-child { font: 600 12px/1.6 var(--mono); }
+li.ok span:first-child { color: var(--ok); } li.warn span:first-child { color: var(--ask); } li.bad span:first-child { color: var(--no); }
+
+.go { margin-top: auto; display: inline-flex; align-items: center; justify-content: center; min-height: 42px; border-radius: var(--r); background: var(--ink); color: var(--bg); text-decoration: none; font-weight: 600; font-size: 14px; }
+.go:hover { opacity: .88; }
+.acts { display: flex; flex-wrap: wrap; gap: 5px; }
+.act { font-size: 12px; min-height: 34px; padding: 0 9px; }
+.act.call { display: inline-flex; align-items: center; text-decoration: none; font-family: var(--mono); }
+.empty { border: 1px dashed var(--line-2); border-radius: var(--r); padding: 32px; text-align: center; color: var(--mut); grid-column: 1 / -1; }
+
+/* List view */
+.list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--surface); }
+.lr { border-top: 1px solid var(--line); } .lr:first-child { border-top: 0; }
+.lh { display: grid; grid-template-columns: minmax(0, 2.2fr) 150px 100px 150px 90px minmax(0, 1.4fr); gap: 12px; align-items: center; width: 100%; text-align: left; background: none; border: 0; padding: 10px 16px; font-size: 14px; min-height: 54px; }
+.lr.hd .lh { min-height: 0; padding: 9px 16px; background: var(--raise); cursor: default; }
+button.lh:hover, .lr.op > .lh { background: var(--raise); }
+.ln b { display: block; font-weight: 500; overflow-wrap: anywhere; }
+.lc { font: 500 15px/1 var(--mono); } .lr.hd .lc { font: inherit; } .lc.ok { color: var(--ok); } .lc.over { color: var(--no); }
+.lu { display: flex; flex-wrap: wrap; gap: 4px; }
+.d { height: 24px; padding: 0 5px; gap: 3px; border-radius: 4px; display: inline-flex; align-items: center; font: 600 11px/1 var(--mono); border: 1px solid; }
+.d .i { width: 13px; height: 13px; margin: 0; }
+.d.y { color: var(--ok); } .d.n { color: var(--no); } .d.q { color: var(--ask); }
+.lx { padding: 14px; background: var(--bg); border-top: 1px solid var(--line); } .lx .c { max-width: 560px; }
+
+/* Compare view */
+.cmpw { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.cmp { border-collapse: collapse; width: 100%; font-size: 13px; }
+.cmp th, .cmp td { padding: 10px 14px; text-align: left; vertical-align: top; border-top: 1px solid var(--line); border-left: 1px solid var(--line); min-width: 180px; font-variant-numeric: tabular-nums; }
+.cmp thead th, .cmp thead td { border-top: 0; background: var(--raise); font-size: 14px; font-weight: 600; }
+.cmp thead small { display: block; font-weight: 400; color: var(--mut); }
+.cmp tbody th, .cmp thead td { position: sticky; left: 0; border-left: 0; min-width: 140px; width: 140px; background: var(--raise); }
+.cmp td.best { font-family: var(--mono); font-weight: 600; box-shadow: inset 2px 0 0 var(--ok); }
+.bt { color: var(--ok); margin-left: 6px; }
+.cmp a { font-weight: 500; }
+
+footer { border-top: 1px solid var(--line); padding: 22px 0 40px; font-size: 13px; color: var(--mut); }
+footer ul { margin: 0; padding-left: 18px; max-width: 85ch; }
+#toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: var(--r); font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s; }
+#toast.show { opacity: 1; }
+
+/* Map chrome */
+.leaflet-container { background: var(--surface); font: inherit; }
+.leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) grayscale(.75) brightness(.85) contrast(.9); }
+:root[data-theme=light] .leaflet-tile-pane { filter: grayscale(.7) contrast(.95); }
+.leaflet-bar { border: 1px solid var(--line-2) !important; border-radius: var(--r) !important; box-shadow: none !important; }
+.leaflet-bar a, .leaflet-bar a:hover { background: var(--surface); color: var(--ink); border-color: var(--line); }
+.leaflet-control-attribution { background: color-mix(in srgb, var(--bg) 80%, transparent) !important; color: var(--mut) !important; font-size: 10px; }
+.leaflet-control-attribution a { color: var(--mut) !important; }
+
+@media (max-width: 760px) {
+  .hero { grid-template-columns: 1fr; gap: 16px; } .hl .sum { margin-top: 18px; } #map { height: 240px; min-height: 0; }
+  .tile { padding: 12px; } .tile b { font-size: 32px; }
+  .lh { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "n c" "p t" "w u"; row-gap: 6px; }
+  .ln { grid-area: n; } .lc { grid-area: c; } .lp { grid-area: p; } .lt { grid-area: t; justify-self: end; } .lu { grid-area: u; justify-content: flex-end; } .lw { grid-area: w; }
+  .lr.hd { display: none; } .cnt { margin-left: 0; width: 100%; }
+  .u { flex-direction: column; gap: 2px; }
+}
+@media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
+/* Right-to-left pages: letter-spacing breaks joined scripts, so it is switched off. */
+[dir=rtl] * { letter-spacing: 0 !important; }
+[dir=rtl] .reqs .v { text-align: left; }
+[dir=rtl] .cnt { margin-left: 0; margin-right: auto; }
+@media print { :root, :root[data-theme] { color-scheme: light; --bg: #fff; --surface: #fff; --raise: #f1f1ee; --line: #e2e2dd; --line-2: #c9c9c2; --ink: #101113; --mut: #62676f; --ok: #0f7a4f; --ask: #955f00; --no: #c0392b; } .tabs, .bar2, .fbox, .acts, .theme, #map, #toast { display: none !important; } .c { break-inside: avoid; } body { background: #fff; color: #000; } }
+</style>
+</head>
+<body>
+<header><div class="w">
+  <div class="eyebrow"><span id="eyebrow"></span><span><span id="checkedTop"></span><button class="theme" id="theme" type="button"></button></span></div>
+  <div class="hero"><div class="hl"><h1 id="title" dir="auto"></h1>
+  <p id="lead" dir="auto"></p><div class="sum" id="sum"></div></div><div class="over" id="over"><div id="map" role="region"></div></div></div>
+  <div class="asked" id="askedLabel"></div>
+  <div class="rules" id="rules"></div>
+</div></header>
+
+<main><div class="w">
+  <nav class="tabs" id="tabs"></nav>
+  <div class="bar2">
+    <button class="chip" id="more" aria-expanded="false" aria-controls="chips"></button>
+    <select id="sort"></select>
+    <span class="vbox" id="views"></span>
+    <span id="count" class="cnt" aria-live="polite"></span>
+  </div>
+  <div class="fbox" id="chips" hidden></div>
+  <div id="list" class="grid"></div>
+</div></main>
+
+<footer><div class="w"><ul id="foot"></ul><p id="checked"></p><p id="marksio"></p></div></footer>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* The find skill replaces everything between DATA-START and DATA-END.
+   The sample below is made up: an invented brief and invented listings. */
+/*DATA-START*/
+const PROFILE = {
+  city: "Sample City",
+  currency: "USD", // ISO code: CAD, USD, GBP, EUR, AED...
+  locale: "en-US", // how numbers are written
+  areaUnit: "sq ft", // or "m²"
+  budget: 2000,
+  budgetCoversUtilities: true, // false: the budget is compared with rent and fixed fees only
+  moveIn: "September 1",
+  beds: 2, // the minimum the person asked for
+  baths: 1,
+  must: ["Pets allowed"], // tags a listing must have to "meet everything"
+  laundry: "unit", // optional: "unit" (washer in the apartment) or "building" (in the apartment or the building)
+  avoidTypes: ["Basement"], // kinds of home the person ruled out
+  // Each place: its name, how the person gets there (walk, bike, transit or drive) and the longest trip they accept, in minutes.
+  // orOneRide: true means one transit ride is acceptable when it is too far to walk.
+  places: [{ name: "University campus", maxWalk: 15, orOneRide: true, lat: 43.6629, lng: -79.3957 }, { name: "Workplace", maxWalk: 20, mode: "bike", lat: 43.6532, lng: -79.3832 }],
+  checked: "Sample data, not real listings",
+  // Monthly estimates in the local currency, yearly average, for a utility the rent does not cover.
+  // heatPerArea is per one areaUnit; areaBase + areaPerBed x bedrooms is the size assumed when an ad gives none.
+  // peak: "winter" raises heating by peakFactor in a cold month; "summer" raises electricity (cooling) instead.
+  // Bills beyond heat, electricity and hot water, with a monthly estimate; each listing says included or not in bills: { internet: true }.
+  extraBills: [{ key: "internet", label: "Internet", amount: 40 }],
+  rates: { heatPerArea: 0.09, peak: "winter", peakFactor: 2.3, elecBase: 30, elecPerBed: 8, waterBase: 15, waterPerBed: 5, areaBase: 100, areaPerBed: 400 },
+};
+const LISTINGS = [
+  { id: "s1", lat: 43.6612, lng: -79.3921, name: "12 Example Street", url: "https://example.com/1", source: "Listing site", rent: 1750, beds: 2, baths: 1, area: 900, type: "Apartment", floor: "3rd floor",
+    heat: true, electricity: true, hotWater: true, bills: { internet: true }, tags: ["Pets allowed", "Elevator"], available: "September 1", fits: "yes", postedDays: 2, found: "today", walk: [8, 9], isNew: true,
+    look: "Renovated: white kitchen, light floors, big windows. Normal layout.",
+    trust: "ok", checks: [{ level: "ok", text: "Address matches the map location" }, { level: "ok", text: "Price is in line with the building's other units" }] },
+  { id: "s2", lat: 43.6581, lng: -79.4003, name: "48 Sample Avenue", url: "https://example.com/2", source: "Marketplace", rent: 1600, beds: 2, baths: 1, area: 780, type: "Duplex",
+    heat: false, electricity: false, hotWater: true, bills: { internet: false }, extras: "In-unit washer and dryer", tags: ["Duplex", "In-unit laundry"], available: "Now", fits: "ask", postedDays: 12, walk: [14, 16],
+    look: "Clean and bright, older kitchen. Bedrooms are a fair size.",
+    trust: "ok", checks: [{ level: "ok", text: "Address matches the map location" }, { level: "warn", text: "Says \"available now\": ask if they will hold it until September 1" }] },
+  { id: "s3", lat: 43.6712, lng: -79.3868, name: "7 Placeholder Road", url: "https://example.com/3", source: "Listing site", rent: 1900, beds: 3, baths: 2, area: 1150, type: "Condo", floor: "9th floor",
+    heat: true, electricity: null, hotWater: null, furnished: true, promo: "1 month free", fits: "ask", postedDays: 5, walk: [null, 18], transit: "15 min by subway, 1 train", tags: ["Pets allowed"], isNew: true,
+    look: "Modern building, open kitchen, two full bathrooms.",
+    trust: "check", checks: [{ level: "ok", text: "Real building, found on the manager's own site" }, { level: "warn", text: "Ad does not say who pays electricity or hot water" }] },
+  { id: "s4", lat: 43.6603, lng: -79.3975, name: "301 Demo Boulevard", url: "https://example.com/4", source: "Listing site", rent: 1950, beds: 2, baths: 1, area: 865, type: "Basement",
+    heat: true, electricity: false, hotWater: true, available: "Now", fits: "ask", postedDays: 39, walk: [6, 12], lacks: ["Pets allowed"],
+    look: "Renovated, but the windows are small and high: it is below ground.",
+    trust: "ok", checks: [{ level: "ok", text: "Address matches the map location" }, { level: "warn", text: "The ad calls it \"garden level\": the photos show a basement" }] },
+  { id: "s5", lat: 43.6644, lng: -79.3899, name: "90 Mock Crescent", url: "https://example.com/5", source: "Marketplace", rent: null, beds: 2, baths: 1, area: null,
+    heat: false, electricity: false, hotWater: false, available: "January 1", fits: "no", postedDays: 9, walk: [5, 10], extras: "Gym", tags: ["Pets allowed", "Parking"], fees: [{ label: "parking", amount: 60 }],
+    look: "Modern condo, compact living room, good light. The ad says \"contact for price\".",
+    trust: "check", checks: [{ level: "warn", text: "No price in the ad" }, { level: "warn", text: "Posted by an individual who also lists other buildings: may be an agent with a fee" }] },
+  { id: "s7", name: "5 Specimen Lane", url: "https://example.com/7", source: "Listing site", rent: 1700, beds: 2, baths: 1, area: 820,
+    heat: true, electricity: true, hotWater: true, available: "September 1", fits: "yes", postedDays: 16, walk: [9, 14], tags: ["Pets allowed"], gone: true, goneNote: "the ad was taken down on the last check",
+    look: "Renovated, bright, normal layout.",
+    trust: "ok", checks: [{ level: "ok", text: "Address matches the map location" }] },
+  { id: "s6", name: "\"Downtown 2 bedroom\" (no address)", url: "https://example.com/6", source: "Marketplace", rent: 990, beds: 2, baths: 1, area: null,
+    heat: null, electricity: null, hotWater: null, postedDays: 1, walk: [null, null],
+    look: "Photos look like a hotel suite and do not match each other.",
+    trust: "avoid", checks: [{ level: "bad", text: "Price is about 40% below similar places nearby" }, { level: "bad", text: "Asks for a deposit to \"hold\" the unit before a visit" }, { level: "warn", text: "No street address" }] },
+];
+/*DATA-END*/
+
+/* Every word the page shows. To show the page in another language, the skill puts a translated copy of the
+   keys it needs in PROFILE.text (plus PROFILE.lang, and PROFILE.dir = "rtl" for Arabic or Hebrew).
+   {curly} names are filled in by the page. "one|many" picks the first form when the number is 1. */
+const TEXT = {
+  pageTitle: "Apartment shortlist", eyebrow: "Your apartment search", asked: "What you asked for",
+  light: "Light mode", dark: "Dark mode", mapLabel: "Map of the apartments and your places",
+  tabAll: "Shortlist", tabNew: "New", tabSent: "Shared", tabProg: "Contacted / visited", tabNo: "Not interested", tabRisky: "Risky ads", tabGone: "Gone",
+  dateBtn: "Date confirmed", dateConfirmed: "Confirmed by the landlord", statusSent: "Shared", statusContacted: "Contacted", statusVisited: "Visited", statusNo: "Not interested",
+  tileFit: "meet everything", tileAsk: "need an answer first", tileMiss: "miss something",
+  more: "More filters", less: "Hide filters", filtersOn: "{n} on", sortLabel: "Sort by",
+  sortBest: "Best match first", sortReal: "Real cost: low to high", sortRent: "Rent: low to high", sortNear: "Closest first", sortFresh: "Newest posts first",
+  viewCards: "Cards", viewList: "List", viewCompare: "Compare", showing: "Showing {n} of {m}", empty: "Nothing here. Try another tab or remove a filter.", emptyHere: "None in this tab. These filters match places in:",
+  headNone: "No apartments on the list yet", headGone: "The apartment found is now gone|All {n} apartments found are now gone",
+  headDate: "{n} of {m} apartments meets everything except the move-in date|{n} of {m} apartments meet everything except the move-in date", leadDate: "Ads rarely confirm a date this far ahead, so ask those landlords if they can do yours.", vDateOnly: "Meets everything else. Ask if they can do your move-in date.",
+  headFit: "{n} of {m} apartments meets everything you asked for|{n} of {m} apartments meet everything you asked for",
+  headAsk: "{k} of {n} apartments could work, once you get an answer", headMiss: "The apartment found does not meet everything yet|None of the {n} apartments meets everything yet",
+  leadAsk: "{n} more needs an answer first.|{n} more need an answer first.", leadNoFit: "Nothing meets everything yet: the ads leave a question open.",
+  leadMiss: "{n} misses something you asked for.|{n} miss something you asked for.", leadRisky: "{n} risky ad was set aside.|{n} risky ads were set aside.",
+  budget: "Budget", perMonth: "{v} a month", budgetNote: "real cost, with utilities", budgetNoteRent: "rent and fixed fees, before utilities",
+  home: "Home", bedsMin: "{n}+ bedrooms", bathsMin: "{n}+ bathrooms", must: "Must have", notType: "Not a {v}", near: "Near", moveIn: "Move-in",
+  limit_walk: "{n} min walk or less", limit_bike: "{n} min by bike or less", limit_transit: "{n} min by transit or less", limit_drive: "{n} min by car or less",
+  orRide: ", or one ride", rideFine: "One ride is fine", noLimit: "No limit set",
+  min_walk: "{n} min walk", min_bike: "{n} min by bike", min_transit: "{n} min by transit", min_drive: "{n} min by car",
+  to_walk: "Walk to {p}", to_bike: "Bike to {p}", to_transit: "Transit to {p}", to_drive: "Drive to {p}",
+  f_walk: "Walk to {p} in {n} min or less", f_bike: "Bike to {p} in {n} min or less", f_transit: "Transit to {p} in {n} min or less", f_drive: "Drive to {p} in {n} min or less",
+  yourLimit: "your limit is {n} min", closeLimit: "a little over your {n} min", softNote: ", up to {n} min counts as close", vNear: "Close: a little farther than you wanted from {list}", vNearAlso: "A little far from {list}.", overLimit: "over your limit", oneRide: "One ride", tooFar: "too far to walk", notWalkable: "Too far", notChecked: "Not checked",
+  overBudget: "over your {v}", peakOver: "about {v} in a {season}", peakOverBudget: "about {v} in a {season}, over your {b}", sPeak: "the bills in a {season}", laundryWant: "you asked for laundry {v}", sLaundry: "laundry", promoRent: "this is a promo price: ask the regular rent", sPromoRent: "the regular rent", datePassed: " (passed)", warnLine: "Warning", sWarn: "the warning on this ad", moreWarn: "and {n} more in the trust check",askUtil: "over only if the utilities marked Ask are not included",
+  priceUnknown: "Price not in the ad", askPrice: "ask for the price", winter: "winter month", summer: "summer month",
+  moveInLine: "Move-in {d}", notStated: "Not stated", askDate: "ask if they can do your date",
+  bedrooms: "Bedrooms", bathrooms: "Bathrooms", askedFor: "you asked for {n}+", adSilent: "the ad does not say", yes: "Yes", no: "No", kind: "Kind of home", ruledOut: "you ruled this out",
+  vFit: "Meets everything you asked for", vAsk: "Fits so far. Ask about: {list}", vMiss: "Misses: {list}", vScam: "Likely scam. Do not pay anything.",
+  vGone: "Rented or removed", sBudget: "budget", sDate: "the move-in date", sBeds: "bedrooms", sBaths: "bathrooms", sKind: "kind of home",
+  posted0: "Posted today", posted1: "Posted yesterday", postedN: "Posted {n} days ago", mayBeTaken: "may be taken", isNew: "New", found: "Found {d}",
+  laundry: "Laundry", laundryUnit: "in the unit", laundryBuilding: "in the building", laundryNone: "none", laundryAsk: "ask", fLaundryUnit: "Laundry in the unit", bedroom: "bedroom|bedrooms", bathroom: "bathroom|bathrooms", furnished: "Furnished", free: "Free", bedShort: "{n} bed",
+  aMonth: "a month", aMonthReal: "a month, real cost", allIn: "Everything is included. Nothing extra to pay.", samePeak: "Same all year.",
+  rentIs: "Rent {v}", plusUtil: " + about {v} for utilities", ifAsk: ", if the ones marked Ask are not included", noEstimate: " Utilities are extra and not estimated.",
+  peakLine: "A {season}: about {v}", peakOverLine: ", over your {b} budget", promo: "Promo: {v}",
+  heat: "Heat", electricity: "Electricity", hotWater: "Hot water", included: "Included", youPay: "You pay", ask: "Ask",
+  also: "Also included: {v}", byTransit: "By transit:", selfTitle: "Check it yourself", selfPostal: " (postal code {v})", photos: "From the photos", photosSeen: " ({n} of {m} seen)", photosSeenN: " ({n} seen)", photosNone: "Photos not looked at yet. Open the ad to see them.", noPhoto: "No photo saved. Open the ad to see the photos.", photoAlt: "Main photo from the ad for {name}",
+  trustLine: "Trust check: {v}", toConfirm: "{n} to confirm", trustOk: "No warning signs", trustCheck: "Check before paying", trustAvoid: "Likely scam",
+  trustOkShort: "OK", trustCheckShort: "Check", trustAvoidShort: "Scam?",
+  open: "See photos and listing", openAd: "Open the ad", copy: "Copy message to landlord", call: "Call {v}",
+  copied: "Message copied. Paste it where you contact the landlord.", copyPrompt: "Copy this message:",
+  cFits: "Fits what you asked", cEverything: "Everything", cAskFirst: "Ask first", cMisses: "Misses", cReal: "Real cost a month", cPeak: "A {season}", cRent: "Rent",
+  cFree: "Free from", cSize: "Size", cPhone: "Phone in the ad", cNoPhone: "Not in the ad", cTrust: "Trust check", best: "best",
+  lApartment: "Apartment", lCost: "Real cost", lFit: "Fit", lUtil: "Utilities", lTrust: "Trust", lTrip: "Trip", lFits: "Fits", lAsk: "Ask", lMisses: "Misses", lGone: "Gone",
+  fBudget: "Within budget", fPeak: "Within budget in a {season}", fAllIn: "All utilities included", fClean: "No warning signs", fRide: "Needs a ride", fMoreBeds: "{n}+ bedrooms", fMoreBaths: "{n}+ bathrooms",
+  fFurn: "Furnished", fPromo: "Has a promo", fFits: "Fits my move-in date", fFresh: "Posted in the last 7 days",
+  msgHello: "Hi, is \"{name}\"{price} still available?", msgPrice: " at {v} a month",
+  msgDate: "I'm looking for {d}, would that work?", msgUtil: "Are these included: {list}?", msgRent: "What's the monthly rent?", msgVisit: "When could I visit? Thanks!",
+  footCost: "Real cost is the rent plus an estimate for each utility the rent does not cover, averaged over the year. These are estimates: ask the landlord for last year's bills.",
+  footPeak: "The {season} figure is the same estimate for the most expensive time of year.",
+  footAsk: "When an ad does not say whether a utility is included, the estimate assumes you pay it.",
+  footTrust: "The trust check reads the ad for common warning signs. It cannot prove an ad is real. Never pay a deposit before you have seen the place.",
+  footMarks: "Your marks on each apartment are saved in this browser only. To move them to another device, save them to a file here and load that file there.", saveMarks: "Save my marks to a file", loadMarks: "Load marks from a file", marksLoaded: "Marks loaded.", marksBad: "That file has no marks for the apartments on this page.", avgSame: "≈ About the average {b}-bedroom here ({a})", avgBelow: "↓ {v} below the average {b}-bedroom here ({a})", avgAbove: "↑ {v} above the average {b}-bedroom here ({a})", leadAvg: "Average monthly cost on this page, rent plus utilities: {list}.", avgGroup: "{b}-bedroom {v} (from {n})", statedNote: " Uses known bill figures, from the landlord or an official estimate, where there are any.", lastChecked: "Last checked: {v}",
+  ...(PROFILE.text || {}),
+};
+const t = (key, vars = {}) => {
+  let s = String(TEXT[key] ?? key);
+  if (s.includes("|") && vars.n != null) { const forms = s.split("|"); s = Number(vars.n) === 1 ? forms[0] : forms[forms.length - 1]; }
+  return s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? vars[k] : m));
+};
+document.documentElement.lang = PROFILE.lang || "en";
+if (PROFILE.dir === "rtl") document.documentElement.dir = "rtl";
+document.title = t("pageTitle");
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+const fmt = (() => {
+  try { return new Intl.NumberFormat(PROFILE.locale || undefined, { style: "currency", currency: PROFILE.currency || "USD", maximumFractionDigits: 0 }); }
+  catch { return { format: (n) => `${Math.round(n).toLocaleString()} ${PROFILE.currency || ""}` }; }
+})();
+const money = (n) => (n == null ? "—" : fmt.format(Math.round(n)));
+const UNIT = PROFILE.areaUnit || "sq ft";
+const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "");
+// Estimates are rounded to a step that suits the size of the amounts: 5 for hundreds, 50,000 for tens of millions.
+const roundTo = (n) => { if (!n) return 0; const step = 5 * 10 ** Math.max(0, Math.floor(Math.log10(Math.abs(n))) - 2); return Math.round(n / step) * step; };
+// Without rates the page still works: it shows the rent and says the utilities are not estimated.
+const HAS_RATES = !!PROFILE.rates;
+const R = { heatPerArea: 0, peak: "winter", peakFactor: 1, elecBase: 0, elecPerBed: 0, waterBase: 0, waterPerBed: 0, areaBase: 0, areaPerBed: 0, ...(PROFILE.rates || {}) };
+R.peakFactor = num(R.peakFactor) ?? num(R.winterFactor) ?? 1;
+for (const k of ["heatPerArea", "elecBase", "elecPerBed", "waterBase", "waterPerBed", "areaBase", "areaPerBed"]) R[k] = num(R[k]) ?? 0;
+const SEASON = t(R.peak === "summer" ? "summer" : "winter");
+const BUDGET = num(PROFILE.budget);
+const WITH_UTIL = PROFILE.budgetCoversUtilities !== false;
+const MODES = ["walk", "bike", "transit", "drive"];
+// A place may be written as a name or as { name, maxWalk, mode }. maxWalk is the longest trip in minutes; none means no limit.
+const PLACES = (PROFILE.places || []).map((p) => (typeof p === "string" ? { name: p } : { ...p })).map((p) => ({ ...p, name: String(p.name ?? ""), maxWalk: num(p.maxWalk), softTo: num(p.softTo), mode: MODES.includes(p.mode) ? p.mode : "walk" }));
+const MUST = (PROFILE.must || []).map(String);
+// Bills beyond the three built-in ones (gas, internet, water and sewer): each has a monthly estimate.
+const EXTRA = (Array.isArray(PROFILE.extraBills) ? PROFILE.extraBills : []).filter((k) => k && typeof k === "object").map((b) => ({ key: String(b.key ?? b.label), label: String(b.label ?? b.key), amount: num(b.amount) || 0, peak: b.peak === true }));
+const bill = (x, key) => { const v = (x.bills || {})[key]; return v === true || v === false ? v : null; };
+const AVOID = (PROFILE.avoidTypes || []).map((v) => String(v).toLowerCase());
+
+// A listing without an id gets one from its link or name, which stays the same when other listings come and go.
+const hashId = (s) => { let h = 5381; for (const ch of s) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0; return h.toString(36); };
+// Clean the data once, so one odd listing cannot break the page.
+const LIST = LISTINGS.filter((x) => x && typeof x === "object" && !x.rejected).map((x, i) => ({
+  ...x, id: x.id == null || x.id === "" ? "listing-" + hashId(String(x.url || x.name || i)) : String(x.id), name: String(x.name ?? ""), rent: num(x.rent), beds: num(x.beds), baths: num(x.baths), area: num(x.area), postedDays: num(x.postedDays),
+  trust: ["ok", "check", "avoid"].includes(x.trust) ? x.trust : "check",
+  checks: (Array.isArray(x.checks) ? x.checks : []).filter((k) => k && typeof k === "object").map((k) => ({ level: ["ok", "warn", "bad"].includes(k.level) ? k.level : "warn", text: k.text })),
+  tags: (Array.isArray(x.tags) ? x.tags : []).map(String), lacks: (Array.isArray(x.lacks) ? x.lacks : []).map(String),
+  fees: (Array.isArray(x.fees) ? x.fees : []).filter((k) => k && typeof k === "object").map((f) => ({ label: f.label, amount: num(f.amount) || 0 })),
+  walk: PLACES.map((_, i) => num((x.walk || [])[i])),
+}));
+// A move-in date written with its year ("September 1, 2026" or "2026-09-01") that is already behind us gets "(passed)".
+const MONTHS = ["january","february","march","april","may","june","july","august","september","october","november","december"];
+const dateIn = (txt) => { const s = String(txt).toLowerCase(), iso = s.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return new Date(+iso[1], +iso[2] - 1, +iso[3]);
+  const m = s.match(/(january|february|march|april|may|june|july|august|september|october|november|december)\s+(\d{1,2}),?\s+(\d{4})/) || s.match(/(\d{1,2})\s+(january|february|march|april|may|june|july|august|september|october|november|december),?\s+(\d{4})/);
+  if (!m) return null; const [mon, day] = isNaN(m[1]) ? [m[1], m[2]] : [m[2], m[1]]; return new Date(+m[3], MONTHS.indexOf(mon), +day); };
+const TODAY = new Date(); TODAY.setHours(0, 0, 0, 0);
+LIST.forEach((x) => { if (x.available == null || x.available === "") return; x.available = String(x.available); const d = dateIn(x.available); x.datePassed = !!d && d < TODAY; if (x.datePassed) x.available += t("datePassed"); });
+// Two listings with the same id would share marks and open together: the later one gets a suffix.
+{ const seen = {}; LIST.forEach((x) => { seen[x.id] = (seen[x.id] || 0) + 1; if (seen[x.id] > 1) x.id += "-" + seen[x.id]; }); }
+// "No warning signs" is only honest when every check is a good sign.
+LIST.forEach((x) => { if (x.trust === "ok" && x.checks.some((k) => k.level !== "ok")) x.trust = "check"; });
+// transit: one line for the listing (it covers the first place that is too far or not walkable), or one entry per place.
+LIST.forEach((x) => {
+  const first = x.walk.findIndex((w, i) => w == null || (PLACES[i].maxWalk != null && w > PLACES[i].maxWalk));
+  x.ride = PLACES.map((_, i) => (Array.isArray(x.transit) ? x.transit[i] : i === first ? x.transit : null) || null);
+  x.transitText = (Array.isArray(x.transit) ? x.transit.filter(Boolean).join(" · ") : x.transit) || "";
+});
+
+// Real monthly cost: rent plus each utility the rent does not cover.
+function cost(x) {
+  const beds = x.beds ?? num(PROFILE.beds) ?? 1;
+  const area = x.area || R.areaBase + R.areaPerBed * beds;
+  const est = { heat: area * R.heatPerArea, elec: R.elecBase + R.elecPerBed * beds, water: R.waterBase + R.waterPerBed * beds };
+  // A figure the landlord states in the ad replaces the estimate for that bill.
+  const said = x.stated && typeof x.stated === "object" ? x.stated : {};
+  let told = 0;
+  [["heat", "heat"], ["electricity", "elec"], ["hotWater", "water"]].forEach(([k, e]) => { const v = num(said[k]); if (v != null && v >= 0) { est[e] = v; told++; } });
+  const pays = (v, amount) => (v === true ? 0 : amount);
+  const heat = pays(x.heat, est.heat), elec = pays(x.electricity, est.elec), water = pays(x.hotWater, est.water);
+  // Fixed monthly charges the ad or local rules add on top of rent (parking, council tax, building fees).
+  const fees = x.fees.reduce((sum, f) => sum + f.amount, 0);
+  const more = EXTRA.map((b) => { const v = num(said[b.key]); if (v != null && v >= 0) told++; return { v: bill(x, b.key), amount: v != null && v >= 0 ? v : b.amount, peak: b.peak }; });
+  const moreDue = more.reduce((sum, b) => sum + (b.v === true ? 0 : b.amount), 0), moreSure = more.reduce((sum, b) => sum + (b.v === false ? b.amount : 0), 0);
+  const extra = roundTo(heat + elec + water + moreDue);
+  // When the ad's electricity figure already covers heating (stated heat 0 while the tenant pays heat), the heating part of it still rises in winter.
+  const heatInElec = x.heat === false && num(said.heat) === 0 && x.electricity !== true && (num(said.electricity) || 0) > 0;
+  const hiddenHeat = heatInElec ? Math.min(elec, area * R.heatPerArea) : 0;
+  // An extra bill marked peak (district cooling in a hot climate) rises in the peak season like the main bill.
+  const peakMore = more.reduce((sum, b) => sum + (b.peak && b.v !== true ? b.amount * (R.peakFactor - 1) : 0), 0);
+  const peakExtra = roundTo(peakMore + (R.peak === "summer" ? heat + elec * R.peakFactor + water : (heat + hiddenHeat) * R.peakFactor + elec - hiddenHeat + water) + moreDue);
+  // What the tenant certainly pays: only the utilities the ad says are not included.
+  const sure = roundTo((x.heat === false ? est.heat : 0) + (x.electricity === false ? est.elec : 0) + (x.hotWater === false ? est.water : 0) + moreSure);
+  const ut = [x.heat, x.electricity, x.hotWater, ...more.map((b) => b.v)], has = x.rent != null;
+  const base = has ? x.rent + fees : null;
+  return { extra, fees, base, real: has ? base + extra : null, peak: has ? base + peakExtra : null, sure: has ? base + sure : null,
+    told, allIn: ut.every((v) => v === true) && !fees, unsure: ut.some((v) => v == null) };
+}
+// What this person asked for, checked one line at a time: ok, ask (the ad does not say) or no.
+function reqs(x) {
+  const c = x.c, out = [];
+  const add = (ico, s, label, v, note, short) => out.push({ ico, s, label, v, note: note || "", short: short || label });
+  if (BUDGET != null) {
+    const amount = WITH_UTIL ? c.real : c.base, shown = `${c.allIn || !WITH_UTIL ? "" : "≈ "}${money(amount)}`;
+    if (amount == null) add("money", "ask", t("budget"), t("priceUnknown"), t("askPrice"), t("sBudget"));
+    // Under budget on a yearly average but over it in a cold (or hot) month is not a clean fit: the bills decide it.
+    else if (amount <= BUDGET && x.rentIsPromo) add("money", "ask", t("budget"), shown, t("promoRent"), t("sPromoRent"));
+    else if (amount <= BUDGET && WITH_UTIL && c.peak > BUDGET) add("money", "ask", t("budget"), shown, t("peakOverBudget", { v: money(c.peak), season: SEASON, b: money(BUDGET) }), t("sPeak", { season: SEASON }));
+    else if (amount <= BUDGET) add("money", "ok", t("budget"), shown, "", t("sBudget"));
+    else if (WITH_UTIL && c.sure <= BUDGET) add("money", "ask", t("budget"), shown, t("askUtil"), t("sBudget"));
+    else add("money", "no", t("budget"), shown, t("overBudget", { v: money(BUDGET) }), t("sBudget"));
+  }
+  PLACES.forEach((p, i) => {
+    const w = x.walk[i], label = (x.walkTo || [])[i] || p.name, mins = t("min_" + p.mode, { n: w });
+    if (w != null && (p.maxWalk == null || w <= p.maxWalk)) add("pin", "ok", label, mins);
+    else if (w != null && x.ride[i] && p.orOneRide) add("pin", "ok", label, t("oneRide"), mins);
+    // A soft limit: a little over is "close", not a miss.
+    else if (w != null && p.softTo != null && w <= p.softTo) add("pin", "near", label, mins, t("closeLimit", { n: p.maxWalk }));
+    else if (w != null) add("pin", "no", label, mins, t("yourLimit", { n: p.maxWalk }));
+    else if (x.ride[i] && (p.orOneRide || p.maxWalk == null)) add("pin", "ok", label, t("oneRide"), t("tooFar"));
+    else if (x.ride[i]) add("pin", "no", label, t("notWalkable"));
+    else add("pin", "ask", label, t("notChecked"));
+  });
+  if (PROFILE.moveIn) {
+    const s = dateOk(x) || x.fits === "yes" ? "ok" : x.fits === "no" ? "no" : "ask";
+    add("cal", s, t("moveInLine", { d: PROFILE.moveIn }), dateOk(x) ? t("dateConfirmed") : x.available || t("notStated"), s === "ask" ? t("askDate") : "", t("sDate"));
+  }
+  const least = (ico, label, short, have, want) => {
+    if (!want) return;
+    if (have == null) { if (want > 1) add(ico, "ask", label, t("notStated"), t("askedFor", { n: want }), short); }
+    else if (have < want) add(ico, "no", label, String(have), t("askedFor", { n: want }), short);
+  };
+  least("bed", t("bedrooms"), t("sBeds"), x.beds, num(PROFILE.beds));
+  least("bath", t("bathrooms"), t("sBaths"), x.baths, num(PROFILE.baths));
+  // PROFILE.laundry: "unit" (washer in the apartment) or "building" (in the apartment or the building).
+  const LW = PROFILE.laundry, LK = { unit: "laundryUnit", building: "laundryBuilding", none: "laundryNone" }, lh = Object.hasOwn(LK, x.laundry) ? x.laundry : null;
+  if (LW === "unit" || LW === "building") {
+    const want = t("laundryWant", { v: t(LK[LW]) });
+    if (lh === "unit" || (LW === "building" && lh === "building")) add("wash", "ok", t("laundry"), t(LK[lh]), "", t("sLaundry"));
+    else if (lh) add("wash", "no", t("laundry"), t(LK[lh]), want, t("sLaundry"));
+    else add("wash", "ask", t("laundry"), t("notStated"), want, t("sLaundry"));
+  }
+  if (x.type && AVOID.includes(String(x.type).toLowerCase())) add("home", "no", t("kind"), x.type, t("ruledOut"), t("sKind"));
+  const bad = x.checks.filter((k) => k.level === "bad");
+  if (bad.length && x.trust !== "avoid") add("shield", "ask", t("warnLine"), String(bad[0].text ?? ""), bad.length > 1 ? t("moreWarn", { n: bad.length - 1 }) : "", t("sWarn"));
+  MUST.forEach((m) => {
+    if (x.tags.includes(m)) add("", "ok", m, t("yes"));
+    else if (x.lacks.includes(m)) add("", "no", m, t("no"));
+    else add("", "ask", m, t("notStated"), t("adSilent"));
+  });
+  return out;
+}
+// A landlord's yes on the move-in date, ticked by the user on the card, counts like an ad that states the date.
+const dateOk = (x) => marks["date:" + x.id] === "yes";
+const judge = (x) => {
+  x.c = cost(x);
+  x.near = x.walk[0] ?? (x.ride[0] ? 40 : 99);
+  x.reqs = reqs(x);
+  const pick = (s) => x.reqs.filter((r) => r.s === s).map((r) => r.short).join(", ");
+  // A likely scam never shows as a fit, whatever its numbers say.
+  x.v = x.trust === "avoid" || pick("no") ? "miss" : pick("ask") || pick("near") ? "ask" : "fit";
+  const askText = pick("ask") ? t("vAsk", { list: pick("ask") }) + (pick("near") ? " " + t("vNearAlso", { list: pick("near") }) : "") : t("vNear", { list: pick("near") });
+  x.vText = x.trust === "avoid" ? t("vScam") : x.v === "fit" ? t("vFit") : x.v === "ask" ? askText : t("vMiss", { list: pick("no") });
+  // Ads rarely confirm a date months ahead, so "everything but the date" is the best an ad can usually do.
+  x.dateOnly = x.v === "ask" && x.reqs.every((r) => r.s === "ok" || (r.ico === "cal" && r.s === "ask"));
+  if (x.dateOnly && x.trust !== "avoid") x.vText = t("vDateOnly");
+};
+
+const STATUS = { sent: t("statusSent"), contacted: t("statusContacted"), visited: t("statusVisited"), no: t("statusNo") };
+const TRUST = { ok: t("trustOk"), check: t("trustCheck"), avoid: t("trustAvoid") };
+const TRUST_SHORT = { ok: t("trustOkShort"), check: t("trustCheckShort"), avoid: t("trustAvoidShort") };
+const MARK = { ok: "✓", warn: "!", bad: "✗" };
+// Marks come from this browser; a status the skill recorded on the listing is the starting point.
+let marks = {};
+// Every page opened from a file shares one storage area in some browsers, so the keys carry this page's path. Marks saved under the old shared key are read once as a fallback.
+const PAGE = typeof location !== "undefined" && location.pathname ? ":" + location.pathname : "";
+const MARKS_KEY = "apt-shortlist-marks" + PAGE;
+try { const saved = JSON.parse(localStorage.getItem(MARKS_KEY) || localStorage.getItem("apt-shortlist-marks") || "{}"); if (saved && typeof saved === "object" && !Array.isArray(saved)) marks = saved; } catch {}
+LIST.forEach(judge);
+const st = (x) => (Object.hasOwn(marks, x.id) ? marks[x.id] : Object.hasOwn(STATUS, x.status) ? x.status : "") || "";
+// A listing the skill found rented or removed on a later round carries gone: true.
+const good = (x) => x.trust !== "avoid" && !x.gone;
+// Average real cost per bedroom count, so a 2-bedroom is compared with 2-bedrooms. It is the average of this page, not the market.
+// Places the user marked "not interested" are left out, so it is worked out again on every redraw. Needs three or more to compare.
+let AVG = null;
+const avgAll = () => {
+  if (!AVG) {
+    AVG = new Map();
+    for (const x of LIST) if (good(x) && st(x) !== "no" && x.c && typeof x.c.real === "number" && typeof x.beds === "number") { const g = AVG.get(x.beds) || { sum: 0, n: 0 }; g.sum += x.c.real; g.n++; AVG.set(x.beds, g); }
+    for (const [b, g] of AVG) g.n >= 3 ? (g.v = Math.round(g.sum / g.n)) : AVG.delete(b);
+  }
+  return AVG;
+};
+const avgNote = (x) => { const a = good(x) && typeof x.c.real === "number" ? avgAll().get(x.beds) : null; if (!a) return ""; const d = Math.round(x.c.real - a.v), v = { v: money(Math.abs(d)), a: money(a.v), b: x.beds }; return `<div class="avg ${d < 0 ? "lo" : ""}">${esc(Math.abs(d) < a.v * 0.02 ? t("avgSame", v) : t(d < 0 ? "avgBelow" : "avgAbove", v))}</div>`; };
+const avgLead = () => { const g = [...avgAll()].sort((a, b) => a[0] - b[0]).map(([b, a]) => t("avgGroup", { b, v: money(a.v), n: a.n })); return g.length ? t("leadAvg", { list: g.join(", ") }) : ""; };
+
+const TABS = {
+  all: (x) => !st(x) && good(x),
+  new: (x) => !st(x) && good(x) && x.isNew,
+  sent: (x) => st(x) === "sent" && good(x),
+  prog: (x) => (st(x) === "contacted" || st(x) === "visited") && good(x),
+  no: (x) => st(x) === "no" && good(x),
+  risky: (x) => x.trust === "avoid" && !x.gone,
+  gone: (x) => !!x.gone,
+};
+const NAMES = { all: t("tabAll"), new: t("tabNew"), sent: t("tabSent"), prog: t("tabProg"), no: t("tabNo"), risky: t("tabRisky"), gone: t("tabGone") };
+const TILES = [["fit", "tileFit"], ["ask", "tileAsk"], ["miss", "tileMiss"]];
+const VR = { fit: 0, ask: 1, miss: 2 };
+// Every status carries a mark and words as well as a colour, so it reads without colour.
+const VMARK = { fit: "✓", ask: "?", miss: "✗" };
+const VCLASS = { fit: "ok", ask: "check", miss: "old" };
+// The filters are built from this person's brief and from what the listings actually contain,
+// so two people with different searches get different buttons.
+const some = (test) => LIST.some((x) => x.trust !== "avoid" && test(x));
+const minBeds = num(PROFILE.beds) ?? Math.min(...LIST.map((x) => x.beds ?? 99), 99);
+const minBaths = num(PROFILE.baths) ?? 1;
+const within = (v) => v != null && BUDGET != null && v <= BUDGET;
+const FILTER_LIST = [
+  { key: "budget", label: t("fBudget"), test: (x) => within(WITH_UTIL ? x.c.real : x.c.base), show: BUDGET != null },
+  { key: "peak", label: t("fPeak", { season: SEASON }), test: (x) => within(x.c.peak), show: BUDGET != null && WITH_UTIL && some((x) => x.c.peak !== x.c.real) },
+  { key: "allin", label: t("fAllIn"), test: (x) => x.c.allIn },
+  { key: "clean", label: t("fClean"), test: (x) => x.trust === "ok" },
+  ...PLACES.map((p, i) => ({ key: "walk" + i, label: t("f_" + p.mode, { p: p.name, n: p.maxWalk }), test: (x) => x.walk[i] != null && x.walk[i] <= p.maxWalk, show: p.maxWalk != null })),
+  { key: "ride", label: t("fRide"), test: (x) => x.ride.some(Boolean), show: some((x) => x.ride.some(Boolean)) },
+  { key: "morebeds", label: t("fMoreBeds", { n: minBeds + 1 }), test: (x) => x.beds > minBeds, show: some((x) => x.beds > minBeds) },
+  { key: "morebaths", label: t("fMoreBaths", { n: minBaths + 1 }), test: (x) => x.baths > minBaths, show: some((x) => x.baths > minBaths) },
+  { key: "laundry", label: t("fLaundryUnit"), test: (x) => x.laundry === "unit", show: some((x) => x.laundry === "unit") },
+  { key: "furn", label: t("fFurn"), test: (x) => !!x.furnished, show: some((x) => !!x.furnished) },
+  { key: "promo", label: t("fPromo"), test: (x) => !!x.promo, show: some((x) => !!x.promo) },
+  { key: "fits", label: t("fFits"), test: (x) => dateOk(x) || x.fits === "yes", show: !!PROFILE.moveIn && some((x) => !!x.fits) },
+  { key: "fresh", label: t("fFresh"), test: (x) => x.postedDays != null && x.postedDays <= 7, show: some((x) => x.postedDays != null) },
+  // One button per tag the skill put on the listings: "Pets allowed", "Parking", "Balcony"...
+  ...[...new Set(LIST.flatMap((x) => x.tags))].sort().map((tag) => ({ key: "tag:" + tag, label: tag, test: (x) => x.tags.includes(tag) })),
+].filter((f) => f.show !== false);
+const FILTERS = Object.fromEntries(FILTER_LIST.map((f) => [f.key, f.test]));
+const RANK = { ok: 0, check: 1, avoid: 2 };
+// Old posts and wrong move-in dates sink in "Best match". A listing with no price sorts after the priced ones.
+const stale = (x) => (x.postedDays > 21 ? 1 : 0) + (x.fits === "no" && !dateOk(x) ? 1 : 0);
+const last = (v) => v ?? Infinity;
+const SORTS = {
+  best: (a, b) => stale(a) - stale(b) || VR[a.v] - VR[b.v] || (b.dateOnly ? 1 : 0) - (a.dateOnly ? 1 : 0) || RANK[a.trust] - RANK[b.trust] || a.near - b.near || last(a.c.real) - last(b.c.real),
+  real: (a, b) => last(a.c.real) - last(b.c.real),
+  rent: (a, b) => last(a.rent) - last(b.rent),
+  near: (a, b) => a.near - b.near,
+  fresh: (a, b) => (a.postedDays ?? 999) - (b.postedDays ?? 999),
+};
+// Each apartment gets a number shown on its card and its map pin: live ones first, best match first.
+[...LIST].sort((a, b) => (good(a) ? 0 : 1) - (good(b) ? 0 : 1) || SORTS.best(a, b)).forEach((x, i) => { x.n = i + 1; });
+let ui = { tab: "all", on: [], v: "", more: false, sort: "best", view: matchMedia("(max-width:760px)").matches ? "list" : "cards" };
+let openId = null;
+// The browser may unload a tab left in the background and reload it later, so the view (tab, filters, sort,
+// open card, scroll position) is kept in this browser too and put back on load. Bad or old values are ignored.
+const VIEW_KEY = "apt-shortlist-view" + PAGE;
+let restoreY = 0;
+try {
+  const s = JSON.parse(localStorage.getItem(VIEW_KEY) || localStorage.getItem("apt-shortlist-view") || "null");
+  if (s && typeof s === "object") {
+    if (Object.hasOwn(TABS, s.tab)) ui.tab = s.tab;
+    if (Array.isArray(s.on)) ui.on = s.on.filter((k) => Object.hasOwn(FILTERS, k));
+    if (Object.hasOwn(VR, s.v) || s.v === "") ui.v = s.v;
+    if (typeof s.more === "boolean") ui.more = s.more;
+    if (Object.hasOwn(SORTS, s.sort)) ui.sort = s.sort;
+    if (["cards", "list", "compare"].includes(s.view)) ui.view = s.view;
+    if (LIST.some((x) => x.id === s.open)) openId = s.open;
+    if (Number.isFinite(s.y)) restoreY = s.y;
+  }
+} catch {}
+const saveView = () => { try { localStorage.setItem(VIEW_KEY, JSON.stringify({ ...ui, open: openId, y: Math.round(scrollY) })); } catch {} };
+let viewTimer = 0;
+addEventListener("scroll", () => { clearTimeout(viewTimer); viewTimer = setTimeout(saveView, 300); }, { passive: true });
+addEventListener("pagehide", saveView);
+addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveView(); });
+
+const ageBadge = (x) => {
+  if (x.postedDays == null) return "";
+  const d = x.postedDays, when = d <= 0 ? t("posted0") : d === 1 ? t("posted1") : t("postedN", { n: d });
+  return d <= 7 ? `<span class="b ok">${esc(when)}</span>` : d <= 21 ? `<span class="b check">${esc(when)}</span>` : `<span class="b old">${esc(when)}: ${esc(t("mayBeTaken"))}</span>`;
+};
+const tri = (v) => (v === true ? "y" : v === false ? "n" : "q");
+const triMark = (v) => (v === true ? "✓" : v === false ? "✗" : "?");
+const triWord = (v) => t(v === true ? "included" : v === false ? "youPay" : "ask");
+// Small line icons, drawn here so the page needs no icon library. Each sits next to words, never instead of them.
+// What the ad says about laundry: "unit", "building", "none", or nothing when it does not say.
+const LAUNDRY = { unit: "laundryUnit", building: "laundryBuilding", none: "laundryNone" };
+const ICONS = {
+  wash: "M5 3h14v18H5zM5 7h14M8 5h1M15 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
+  bed: "M3 18v-7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v7M3 14h18M3 18v2M21 18v2M7 9V6h10v3",
+  bath: "M4 12h16v3a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-3zM6 12V6a2 2 0 0 1 4 0M7 19l-1 2M17 19l1 2",
+  area: "M4 4h16v16H4zM4 9h3M4 14h3M9 20v-3M14 20v-3",
+  cal: "M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4 10h16M8 3v4M16 3v4",
+  money: "M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7zM3 7l12-3v3M16 13.5h2",
+  pin: "M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
+  heat: "M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-9z",
+  bolt: "M13 2 5 14h6l-1 8 8-12h-6l1-8z",
+  drop: "M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z",
+  home: "M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1v-8z",
+  phone: "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z",
+  shield: "M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z",
+  camera: "M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z",
+  check: "M5 12.5l4.5 4.5L19 7.5",
+};
+const icon = (name) => (ICONS[name] ? `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>` : "");
+const utilBox = (label, v, ico) => `<div class="u ${tri(v)}">${icon(ico)}<span><b>${esc(label)}</b><br><span class="ic">${triMark(v)}</span> ${esc(triWord(v))}</span></div>`;
+// In the list, each utility is its icon plus a mark, with the words for screen readers.
+const dot = (label, v, ico) => `<span class="d ${tri(v)}" role="img" aria-label="${esc(label)}: ${esc(triWord(v))}">${icon(ico)}<span aria-hidden="true">${triMark(v)}</span></span>`;
+// Phone numbers may be written with Arabic-Indic or Persian digits; a tel: link needs plain ones.
+const dial = (p) => String(p ?? "").replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 0x6f0).replace(/[^+\d]/g, "");
+const UT = [{ get: (x) => x.heat, label: t("heat"), ic: "heat" }, { get: (x) => x.electricity, label: t("electricity"), ic: "bolt" }, { get: (x) => x.hotWater, label: t("hotWater"), ic: "drop" },
+  ...EXTRA.map((b) => ({ get: (x) => bill(x, b.key), label: b.label, ic: "money" }))];
+
+function costBox(x) {
+  const c = x.c;
+  if (c.real == null) return `<div class="cost"><div class="big unk">${esc(t("priceUnknown"))}</div><div class="how">${esc(t("askPrice"))}</div></div>`;
+  if (c.allIn) return `<div class="cost ${BUDGET != null && c.real > BUDGET ? "over" : "ok"}"><div class="big">${money(c.real)} <small>${esc(t("aMonth"))}</small></div><div class="how">${esc(t("allIn"))}</div>${avgNote(x)}<div class="win">${esc(t("samePeak"))}</div></div>`;
+  const over = BUDGET != null && (WITH_UTIL ? c.real : c.base) > BUDGET;
+  const how = t("rentIs", { v: money(x.rent) }) + (c.extra ? t("plusUtil", { v: money(c.extra) }) + (c.unsure ? t("ifAsk") : "") : "") + x.fees.map((f) => ` + ${money(f.amount)} ${f.label ?? ""}`).join("") + "." + (c.told && c.extra ? t("statedNote") : "") + (!HAS_RATES ? t("noEstimate") : "");
+  const peak = c.peak !== c.real ? `<div class="win">${esc(t("peakLine", { season: SEASON, v: money(c.peak) }) + (BUDGET != null && WITH_UTIL && c.peak > BUDGET ? t("peakOverLine", { b: money(BUDGET) }) : ""))}.</div>` : "";
+  return `<div class="cost ${over ? "over" : ""}"><div class="big">≈ ${money(c.real)} <small>${esc(t("aMonthReal"))}</small></div><div class="how">${esc(how)}</div>${peak}${avgNote(x)}</div>`;
+}
+
+// How many of the ad's photos were actually looked at, so "looks renovated" is not read as more than it is.
+const seen = (x) => { const n = num(x.photosSeen), m = num(x.photoCount); return !n ? "" : m ? t("photosSeen", { n, m }) : t("photosSeenN", { n }); };
+// Official lookups that have a robot check, so only the user can run them: shown on places still in the running.
+const SELF = (Array.isArray(PROFILE.selfChecks) ? PROFILE.selfChecks : []).filter((k) => k && typeof k === "object").map((c) => ({ label: String(c.label ?? ""), url: safeUrl(c.url), how: String(c.how ?? "") })).filter((c) => c.label && c.url);
+const selfBlock = (x) => (!SELF.length || x.gone || x.trust === "avoid" || x.v === "miss" ? "" : `<p class="self">${esc(t("selfTitle", { n: SELF.length }))}${x.postal ? esc(t("selfPostal", { v: String(x.postal) })) : ""}</p><ul>${SELF.map((c) => `<li><span>→</span><span dir="auto"><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.label)}</a>${c.how ? ". " + esc(c.how) : ""}</span></li>`).join("")}</ul>`);
+function card(x) {
+  const url = safeUrl(x.url);
+  // The key facts every rental card leads with: kind of home, beds, baths, size, when it is free.
+  const facts = [(x.type || x.floor) && [x.type || x.floor, x.type ? x.floor || "" : "", "home"], x.beds != null && [x.beds, t("bedroom", { n: x.beds }), "bed"], x.baths != null && [x.baths, t("bathroom", { n: x.baths }), "bath"], x.area && [x.area, UNIT, "area"], x.furnished && [t("furnished"), "", "check"], [t("laundry"), t(Object.hasOwn(LAUNDRY, x.laundry) ? LAUNDRY[x.laundry] : "laundryAsk"), "wash"], x.available && [t("free"), x.available, "cal"]].filter(Boolean);
+  const toConfirm = x.checks.filter((k) => k.level !== "ok").length;
+  const photo = safeUrl(x.photo), tel = dial(x.phone);
+  return `<article class="c ${x.trust}" id="c-${esc(x.id)}">
+<div class="ph"><span>${esc(t("noPhoto"))}</span>${photo ? `<img src="${esc(photo)}" alt="${esc(t("photoAlt", { name: x.name }))}" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}<span class="pin num ${x.gone ? "miss" : x.v}">${x.n}</span></div>
+${x.gone ? `<div class="verdict gone"><span aria-hidden="true">✗</span> <span dir="auto">${esc(t("vGone"))}${x.goneNote ? ": " + esc(x.goneNote) : ""}</span></div>` : `<div class="verdict ${x.v}"><span aria-hidden="true">${VMARK[x.v]}</span> <span dir="auto">${esc(x.vText)}</span></div>`}
+<div><h2 dir="auto">${esc(x.name)}</h2>
+<div class="meta"><span class="b src">${esc(x.source)}</span>${ageBadge(x)}${x.isNew ? `<span class="b new">${esc(t("isNew"))}</span>` : ""}${x.found ? `<span class="b">${esc(t("found", { d: x.found }))}</span>` : ""}${st(x) ? `<span class="b st">${esc(STATUS[st(x)])}</span>` : ""}</div></div>
+<div class="facts">${facts.map(([n, l, ic]) => `<span>${icon(ic)}<b>${esc(n)}</b> ${esc(l)}</span>`).join("")}</div>
+${costBox(x)}
+${x.promo ? `<div class="promo" dir="auto">${esc(t("promo", { v: x.promo }))}</div>` : ""}
+<ul class="reqs" aria-label="${esc(t("asked"))}">${x.reqs.map((r) => `<li class="${r.s}"><span class="m" aria-hidden="true">${r.s === "ok" ? "✓" : r.s === "no" ? "✗" : r.s === "near" ? "~" : "?"}</span><span>${icon(r.ico)}${esc(r.label)}${r.note ? `<small>${esc(r.note)}</small>` : ""}</span><span class="v">${esc(r.v)}</span></li>`).join("")}</ul>
+<div class="ut">${UT.map((u) => utilBox(u.label, u.get(x), u.ic)).join("")}</div>
+${x.extras ? `<div class="sub" dir="auto">${esc(t("also", { v: x.extras }))}</div>` : ""}
+${x.tags.length ? `<div class="badges">${x.tags.map((tag) => `<span class="b st">${esc(tag)}</span>`).join("")}</div>` : ""}
+${x.transitText ? `<div class="sub" dir="auto"><b>${esc(t("byTransit"))}</b> ${esc(x.transitText)}</div>` : ""}
+${x.look || x.photosSeen === 0 ? `<p class="note" dir="auto"><b>${icon("camera")}${esc(t("photos") + seen(x))}</b>${esc(x.look || t("photosNone"))}</p>` : ""}
+<details class="trust ${x.trust}"${x.trust === "avoid" ? " open" : ""}><summary>${icon("shield")}${esc(t("trustLine", { v: TRUST[x.trust] }))}${toConfirm ? ` (${esc(t("toConfirm", { n: toConfirm }))})` : ""}</summary><ul>${x.checks.map((k) => `<li class="${k.level}"><span>${MARK[k.level]}</span><span dir="auto">${esc(k.text)}</span></li>`).join("")}</ul>${selfBlock(x)}</details>
+${url ? `<a class="go" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(t("open"))}</a>` : ""}
+<div class="acts">${x.trust === "avoid" || x.gone ? "" : Object.entries(STATUS).map(([k, v]) => `<button class="act${st(x) === k ? " on" : ""}" data-id="${esc(x.id)}" data-mark="${k}" aria-pressed="${st(x) === k}">${esc(v)}</button>`).join("") + (PROFILE.moveIn ? `<button class="act${dateOk(x) ? " on" : ""}" data-id="${esc(x.id)}" data-date="1" aria-pressed="${dateOk(x)}">${esc(t("dateBtn"))}</button>` : "")}
+${good(x) ? `<button class="act" data-id="${esc(x.id)}" data-copy="1">${esc(t("copy"))}</button>` : ""}
+${tel && good(x) ? `<a class="act call" href="tel:${esc(tel)}">${icon("phone")}${esc(t("call", { v: x.phone }))}</a>` : ""}</div>
+</article>`;
+}
+
+// Side by side: one column per apartment, one row per thing to compare, best value in each row marked.
+function compare(list) {
+  const best = (get) => { const vals = list.map(get).filter((v) => v != null); return vals.length > 1 ? Math.min(...vals) : null; };
+  const numRow = (label, get, show) => { const b = best(get); return `<tr><th scope="row">${esc(label)}</th>${list.map((x) => { const v = get(x); return `<td${v != null && v === b ? ' class="best"' : ""}>${v == null ? "—" : esc(show(v, x))}${v != null && v === b ? ` <span class="bt">${esc(t("best"))}</span>` : ""}</td>`; }).join("")}</tr>`; };
+  const txtRow = (label, get) => `<tr><th scope="row">${esc(label)}</th>${list.map((x) => `<td>${get(x)}</td>`).join("")}</tr>`;
+  const ut = (v) => `<span class="b ${v === true ? "ok" : v === false ? "old" : "st"}">${triMark(v)} ${esc(triWord(v))}</span>`;
+  return `<div class="cmpw"><table class="cmp"><thead><tr><td></td>${list.map((x) => `<th scope="col" dir="auto">${esc(x.name)}<small>${esc(x.source)}</small></th>`).join("")}</tr></thead><tbody>
+${txtRow(t("cFits"), (x) => `<span class="b ${VCLASS[x.v]}">${VMARK[x.v]} ${esc(t(x.v === "fit" ? "cEverything" : x.v === "ask" ? "cAskFirst" : "cMisses"))}</span>`)}
+${numRow(t("cReal"), (x) => x.c.real, (v, x) => `${x.c.allIn ? "" : "≈ "}${money(v)}`)}
+${list.some((x) => x.c.peak !== x.c.real) ? numRow(t("cPeak", { season: SEASON }), (x) => x.c.peak, (v) => money(v)) : ""}
+${numRow(t("cRent"), (x) => x.rent, (v) => money(v))}
+${PLACES.map((p, i) => numRow(t("to_" + p.mode, { p: p.name }), (x) => x.walk[i], (v, x) => `${t("min_" + p.mode, { n: v })}${(x.walkTo || [])[i] ? ` (${x.walkTo[i]})` : ""}${p.maxWalk != null && v > p.maxWalk ? `, ${t("overLimit")}` : ""}`)).join("")}
+${txtRow(t("cFree"), (x) => esc(x.available || t("notStated")))}
+${UT.map((u) => txtRow(u.label, (x) => ut(u.get(x)))).join("")}
+${txtRow(t("cSize"), (x) => (x.area ? `${esc(x.area)} ${esc(UNIT)}` : esc(t("notStated"))))}
+${list.some((x) => dial(x.phone)) ? txtRow(t("cPhone"), (x) => (dial(x.phone) ? `<a href="tel:${esc(dial(x.phone))}">${esc(x.phone)}</a>` : esc(t("cNoPhone")))) : ""}
+${txtRow(t("cTrust"), (x) => `<span class="b ${x.trust}">${esc(TRUST[x.trust])}</span>`)}
+${txtRow(t("photos"), (x) => `<span class="sub" dir="auto">${esc(x.look || "")}</span>`)}
+${txtRow("", (x) => (safeUrl(x.url) ? `<a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">${esc(t("openAd"))}</a>` : ""))}
+</tbody></table></div>`;
+}
+
+function row(x) {
+  const isOpen = openId === x.id;
+  const trips = PLACES.map((p, i) => (x.walk[i] != null ? `${(x.walkTo || [])[i] || p.name} ${t("min_" + p.mode, { n: x.walk[i] })}` : "")).filter(Boolean).join(" · ") || x.transitText || "—";
+  return `<div class="lr${isOpen ? " op" : ""}"><button class="lh" data-open="${esc(x.id)}" aria-expanded="${isOpen}">
+<span class="ln"><b dir="auto">${esc(x.name)}</b><span class="sub">${esc(x.source)}${x.beds != null ? ` · ${esc(t("bedShort", { n: x.beds }))}` : ""}</span></span>
+<span class="lc ${BUDGET != null && (WITH_UTIL ? x.c.real : x.c.base) > BUDGET ? "over" : x.c.allIn ? "ok" : ""}">${x.c.real == null ? "—" : `${x.c.allIn ? "" : "≈ "}${money(x.c.real)}`}</span>
+<span class="lp"><span class="b ${x.gone ? "old" : VCLASS[x.v]}">${x.gone ? "✗" : VMARK[x.v]} ${esc(t(x.gone ? "lGone" : x.v === "fit" ? "lFits" : x.v === "ask" ? "lAsk" : "lMisses"))}</span></span>
+<span class="lu">${UT.map((u) => dot(u.label, u.get(x), u.ic)).join("")}</span>
+<span class="lt"><span class="b ${x.trust}">${esc(TRUST_SHORT[x.trust])}</span></span>
+<span class="lw sub" dir="auto">${esc(trips)}</span></button>${isOpen ? `<div class="lx">${card(x)}</div>` : ""}</div>`;
+}
+
+// Redrawing replaces the buttons, so remember which one had the keyboard focus and give it back.
+const focusKey = () => { const a = document.activeElement; if (!a || !a.dataset) return null; const d = a.dataset; return d.date ? `[data-id="${CSS.escape(d.id)}"][data-date]` : d.mark ? `[data-id="${CSS.escape(d.id)}"][data-mark="${d.mark}"]` : d.copy ? `[data-id="${CSS.escape(d.id)}"][data-copy]` : d.open ? `[data-open="${CSS.escape(d.open)}"]` : d.tile ? `[data-tile="${d.tile}"]` : null; };
+function render() {
+  AVG = null;
+  if (!restoreY) saveView();
+  headline();
+  const keep = focusKey();
+  $$("#tabs button").forEach((b) => {
+    const k = b.dataset.t;
+    b.textContent = `${NAMES[k]} (${LIST.filter(TABS[k]).length})`;
+    if (k === ui.tab) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+    if (k === "gone") b.hidden = !LIST.some(TABS.gone);
+  });
+  $$("#chips .chip").forEach((b) => b.setAttribute("aria-pressed", ui.on.includes(b.dataset.c)));
+  $$(".vw").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === ui.view));
+  $("#chips").hidden = !ui.more;
+  $("#more").setAttribute("aria-expanded", ui.more);
+  $("#more").textContent = `${t(ui.more ? "less" : "more")}${ui.on.length ? ` (${t("filtersOn", { n: ui.on.length })})` : ""}`;
+  const base = LIST.filter(TABS[ui.tab]);
+  // Three tiles answer the first question: how many of these fit what I asked for? Tap one to see only those.
+  $("#sum").innerHTML = TILES.map(([k, key]) => { const n = base.filter((x) => x.v === k).length; return `<button class="tile ${k}" data-tile="${k}" aria-pressed="${ui.v === k}"><b>${n}</b><span><span aria-hidden="true">${VMARK[k]}</span> ${esc(t(key, { n }))}</span></button>`; }).join("");
+  const shown = base.filter((x) => (!ui.v || x.v === ui.v) && ui.on.every((k) => FILTERS[k](x))).sort(SORTS[ui.sort]);
+  $("#count").textContent = t("showing", { n: shown.length, m: base.length });
+  drawMap(shown);
+  const el = $("#list");
+  if (!shown.length) {
+    el.className = "grid";
+    // When the filters match places in other tabs, say where, with a button to go there.
+    const pass = (x) => (!ui.v || x.v === ui.v) && ui.on.every((k) => FILTERS[k](x));
+    const elsewhere = Object.keys(TABS).filter((k) => k !== ui.tab && k !== "new" && LIST.some((x) => TABS[k](x) && pass(x)));
+    el.innerHTML = elsewhere.length
+      ? `<div class="empty">${esc(t("emptyHere"))} ${elsewhere.map((k) => `<button class="act" data-goto="${k}">${esc(NAMES[k])} (${LIST.filter((x) => TABS[k](x) && pass(x)).length})</button>`).join(" ")}</div>`
+      : `<div class="empty">${esc(t("empty"))}</div>`;
+    $$("#list [data-goto]").forEach((b) => b.addEventListener("click", () => { ui.tab = b.dataset.goto; openId = null; render(); }));
+  } else if (ui.view === "list") {
+    el.className = "list";
+    el.innerHTML = `<div class="lr hd"><div class="lh"><span class="ln">${esc(t("lApartment"))}</span><span class="lc">${esc(t("lCost"))}</span><span class="lp">${esc(t("lFit"))}</span><span class="lu">${esc(t("lUtil"))}</span><span class="lt">${esc(t("lTrust"))}</span><span class="lw">${esc(t("lTrip"))}</span></div></div>` + shown.map(row).join("");
+  } else if (ui.view === "compare") {
+    el.className = "";
+    el.innerHTML = compare(shown);
+  } else {
+    el.className = "grid";
+    el.innerHTML = shown.map(card).join("");
+  }
+  if (keep) { const again = document.querySelector(keep); if (again) again.focus({ preventScroll: true }); else { const list = $("#list"); list.setAttribute("tabindex", "-1"); list.focus({ preventScroll: true }); } }
+}
+
+function landlordMessage(x) {
+  const asks = UT.filter((u) => u.get(x) == null).map((u) => u.label.toLowerCase());
+  const lines = [t("msgHello", { name: x.name, price: x.rent != null ? t("msgPrice", { v: money(x.rent) }) : "" })];
+  if (x.rent == null) lines.push(t("msgRent"));
+  if (PROFILE.moveIn) lines.push(t("msgDate", { d: PROFILE.msgMoveIn || PROFILE.moveIn }));
+  // msgUtilPlain: a wording with no inserted list, for a message written in another language than the page.
+  if (asks.length) lines.push(TEXT.msgUtilPlain ? t("msgUtilPlain") : t("msgUtil", { list: asks.join(", ") }));
+  lines.push(t("msgVisit"));
+  return lines.join("\n");
+}
+function toast(text) {
+  const el = $("#toast");
+  el.textContent = text;
+  el.classList.add("show");
+  setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+// The header says the result first, then repeats the brief so the person can see what it was judged against.
+// The counts in the headline change when the user ticks "Date confirmed", so it is redrawn with the list.
+function headline() {
+  const live = LIST.filter((x) => good(x) && st(x) !== "no"), n = live.length, goneN = LIST.filter((x) => x.gone).length;
+  const count = (v) => live.filter((x) => x.v === v).length;
+  const dateOnly = live.filter((x) => x.dateOnly).length;
+  const fit = count("fit"), ask = count("ask"), miss = count("miss"), risky = LIST.filter((x) => x.trust === "avoid" && !x.gone).length;
+  $("#title").textContent = !n ? (goneN ? t("headGone", { n: goneN }) : t("headNone")) : fit ? t("headFit", { n: fit, m: n }) : dateOnly ? t("headDate", { n: dateOnly, m: n }) : ask ? t("headAsk", { k: ask, n }) : t("headMiss", { n });
+  $("#lead").textContent = [fit && ask && t("leadAsk", { n: ask }), !fit && dateOnly && t("leadDate"), !fit && dateOnly && ask - dateOnly && t("leadAsk", { n: ask - dateOnly }), !fit && !dateOnly && ask && t("leadNoFit"), miss && t("leadMiss", { n: miss }), risky && t("leadRisky", { n: risky }), avgLead()].filter(Boolean).join(" ");
+}
+{
+  $("#eyebrow").textContent = [t("eyebrow"), PROFILE.city].filter(Boolean).join(" · ");
+  $("#checkedTop").textContent = PROFILE.checked || "";
+  $("#askedLabel").textContent = t("asked");
+  $("#map").setAttribute("aria-label", t("mapLabel"));
+  headline();
+  const cell = (label, value, note, ico) => `<div><small>${icon(ico)}${esc(label)}</small><b dir="auto">${esc(value)}</b>${note ? `<span>${esc(note)}</span>` : ""}</div>`;
+  const limit = (p) => (p.maxWalk != null ? t("limit_" + p.mode, { n: p.maxWalk }) + (p.softTo != null && p.softTo > p.maxWalk ? t("softNote", { n: p.softTo }) : "") + (p.orOneRide ? t("orRide") : "") : p.orOneRide ? t("rideFine") : t("noLimit"));
+  const homeBits = [num(PROFILE.beds) && t("bedsMin", { n: PROFILE.beds }), num(PROFILE.baths) && t("bathsMin", { n: PROFILE.baths })].filter(Boolean).join(", ");
+  $("#rules").innerHTML = [
+    BUDGET != null && cell(t("budget"), t("perMonth", { v: money(BUDGET) }), t(WITH_UTIL ? "budgetNote" : "budgetNoteRent"), "money"),
+    (homeBits || AVOID.length) && cell(t("home"), homeBits || (PROFILE.avoidTypes || []).map((v) => t("notType", { v: String(v).toLowerCase() })).join(", "), homeBits ? (PROFILE.avoidTypes || []).map((v) => t("notType", { v: String(v).toLowerCase() })).join(", ") : "", "home"),
+    MUST.length && cell(t("must"), MUST.join(", "), "", "check"),
+    ...PLACES.map((p) => cell(t("near"), p.name, limit(p), "pin")),
+    PROFILE.moveIn && cell(t("moveIn"), PROFILE.moveIn, "", "cal"),
+  ].filter(Boolean).join("");
+  $("#foot").innerHTML = [t("footCost"), LIST.some((x) => x.c.peak !== x.c.real) && t("footPeak", { season: SEASON }), t("footAsk"), t("footTrust"), t("footMarks"), PROFILE.note].filter(Boolean).map((s) => `<li dir="auto">${esc(s)}</li>`).join("");
+  $("#marksio").innerHTML = `<button class="act" id="saveMarks">${esc(t("saveMarks"))}</button> <button class="act" id="loadMarks">${esc(t("loadMarks"))}</button><input type="file" id="marksFile" accept=".json,application/json" hidden>`;
+  $("#checked").textContent = PROFILE.checked ? t("lastChecked", { v: PROFILE.checked }) : "";
+}
+$("#tabs").innerHTML = Object.keys(TABS).map((k) => `<button data-t="${k}"></button>`).join("");
+$("#sort").setAttribute("aria-label", t("sortLabel"));
+$("#sort").innerHTML = [["best", "sortBest"], ["real", "sortReal"], ["rent", "sortRent"], ["near", "sortNear"], ["fresh", "sortFresh"]].map(([v, k]) => `<option value="${v}">${esc(t(k))}</option>`).join("");
+$("#views").innerHTML = [["cards", "viewCards"], ["list", "viewList"], ["compare", "viewCompare"]].map(([v, k]) => `<button class="vw" data-v="${v}">${esc(t(k))}</button>`).join("");
+$("#chips").innerHTML = FILTER_LIST.map((f) => `<button class="chip" data-c="${esc(f.key)}">${esc(f.label)}</button>`).join("");
+
+$$("#tabs button").forEach((b) => b.addEventListener("click", () => { ui.tab = b.dataset.t; ui.v = ""; openId = null; render(); }));
+$$("#chips .chip").forEach((b) => b.addEventListener("click", () => { const k = b.dataset.c; ui.on = ui.on.includes(k) ? ui.on.filter((v) => v !== k) : [...ui.on, k]; render(); }));
+$("#more").addEventListener("click", () => { ui.more = !ui.more; render(); });
+$("#sum").addEventListener("click", (e) => { const b = e.target.closest("[data-tile]"); if (!b) return; ui.v = ui.v === b.dataset.tile ? "" : b.dataset.tile; render(); });
+$$(".vw").forEach((b) => b.addEventListener("click", () => { ui.view = b.dataset.v; render(); }));
+
+// The map: your places as labels, each apartment as a numbered pin in its verdict colour.
+// It needs a lat and lng on the places and listings, and the Leaflet files to have loaded.
+let map = null, pins = null;
+const isLight = () => document.documentElement.dataset.theme === "light";
+// The theme follows the device until the person picks one; the choice is remembered in this browser.
+function setTheme(light, save) {
+  document.documentElement.dataset.theme = light ? "light" : "dark";
+  $("#theme").textContent = t(light ? "dark" : "light");
+  if (save) try { localStorage.setItem("apt-theme", light ? "light" : "dark"); } catch {}
+}
+$("#theme").addEventListener("click", () => setTheme(!isLight(), true));
+{
+  let saved = null;
+  try { saved = localStorage.getItem("apt-theme"); } catch {}
+  setTheme(saved ? saved === "light" : matchMedia("(prefers-color-scheme: light)").matches, false);
+}
+function drawMap(shown) {
+  const pts = shown.filter((x) => num(x.lat) != null && num(x.lng) != null);
+  const places = PLACES.filter((p) => num(p.lat) != null && num(p.lng) != null);
+  if (!window.L || (!pts.length && !places.length)) { $("#over").classList.add("nomap"); return; }
+  $("#over").classList.remove("nomap");
+  if (!map) {
+    map = L.map("map", { scrollWheelZoom: false });
+    // OpenStreetMap's own tile server refuses pages opened as a plain file (they send no referrer), and CARTO's now wants a key, so use Esri's street map.
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: 'Tiles &copy; Esri and its data providers' }).addTo(map);
+    pins = L.layerGroup().addTo(map);
+  }
+  pins.clearLayers();
+  // Labels alternate left and right of their dot, so two places a block apart do not cover each other.
+  places.forEach((p, i) => L.marker([p.lat, p.lng], { icon: L.divIcon({ className: "", html: `<span class="pdot"></span><span class="pin place" style="transform:translate(${i % 2 ? "10px" : "calc(-100% - 10px)"}, -50%)">${esc(p.name)}</span>`, iconSize: [0, 0] }), keyboard: false, zIndexOffset: 500 }).addTo(pins));
+  pts.forEach((x) => L.marker([x.lat, x.lng], { title: `${x.n}. ${x.name}: ${x.gone ? t("vGone") : x.vText}`, alt: `${x.n}. ${x.name}`, icon: L.divIcon({ className: "", html: `<span class="pin ${x.gone ? "miss" : x.v}">${x.n}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }) })
+    .on("click", () => { if (ui.view !== "cards") { ui.view = "cards"; render(); } const el = document.getElementById("c-" + x.id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); })
+    .addTo(pins));
+  const all = [...places.map((p) => [p.lat, p.lng]), ...pts.map((x) => [x.lat, x.lng])];
+  map.invalidateSize();
+  map.fitBounds(all, { padding: [30, 30], maxZoom: 16 });
+}
+addEventListener("load", () => render());
+$("#sort").addEventListener("change", (e) => { ui.sort = e.target.value; render(); });
+$("#list").addEventListener("click", async (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const x = LIST.find((l) => l.id === b.dataset.id);
+  if (b.dataset.date && x) {
+    marks["date:" + x.id] = dateOk(x) ? "" : "yes";
+    try { localStorage.setItem(MARKS_KEY, JSON.stringify(marks)); } catch {}
+    judge(x);
+    return render();
+  }
+  if (b.dataset.mark && x) {
+    marks[x.id] = st(x) === b.dataset.mark ? "" : b.dataset.mark;
+    try { localStorage.setItem(MARKS_KEY, JSON.stringify(marks)); } catch {}
+    return render();
+  }
+  if (b.dataset.copy && x) {
+    try { await navigator.clipboard.writeText(landlordMessage(x)); toast(t("copied")); }
+    catch { window.prompt(t("copyPrompt"), landlordMessage(x)); }
+    return;
+  }
+  if (b.dataset.open) { openId = openId === b.dataset.open ? null : b.dataset.open; render(); }
+});
+// Marks live in this browser; a small file carries them to a phone or another computer.
+const keepMarks = () => { try { localStorage.setItem(MARKS_KEY, JSON.stringify(marks)); } catch {} };
+$("footer").addEventListener("click", (e) => {
+  if (e.target.id === "loadMarks") return $("#marksFile").click();
+  if (e.target.id !== "saveMarks") return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ marks }, null, 1)], { type: "application/json" }));
+  a.download = "apartment-marks.json";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+$("footer").addEventListener("change", async (e) => {
+  const file = e.target.id === "marksFile" && e.target.files[0];
+  if (!file) return;
+  try {
+    const got = JSON.parse(await file.text()).marks;
+    if (!got || typeof got !== "object" || Array.isArray(got)) throw new Error("no marks");
+    const ids = new Set(LIST.map((x) => x.id)); let used = 0;
+    for (const [id, v] of Object.entries(got)) if ((v === "" || Object.hasOwn(STATUS, v) || (id.startsWith("date:") && v === "yes")) && ids.has(id.replace(/^date:/, ""))) { marks[id] = v; used++; }
+    if (!used) throw new Error("no match");
+    keepMarks(); LIST.forEach(judge); toast(t("marksLoaded")); render();
+  } catch { toast(t("marksBad")); } finally { e.target.value = ""; }
+});
+$("#sort").value = ui.sort;
+render();
+// Put the scroll position back once the cards and photos have their size.
+if (restoreY) {
+  const y = restoreY;
+  const back = () => { scrollTo(0, y); restoreY = 0; saveView(); };
+  if (document.readyState === "complete") requestAnimationFrame(back); else addEventListener("load", () => requestAnimationFrame(back), { once: true });
+}
+</script>
+</body>
+</html>

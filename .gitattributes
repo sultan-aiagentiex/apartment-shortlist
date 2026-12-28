@@ -1,0 +1,4 @@
+# Store text files with Unix line endings, whatever computer they were edited on.
+* text=auto eol=lf
+*.jpg binary
+*.png binary

@@ -1,0 +1,9 @@
+{
+  "name": "apartments",
+  "description": "Finds rental apartments in your own browser and builds a shortlist page with each one's real monthly cost, travel times, what the photos show and whether the ad can be trusted.",
+  "version": "1.4.0",
+  "author": { "name": "sultan-aiagentiex", "url": "https://github.com/sultan-aiagentiex" },
+  "repository": "https://github.com/sultan-aiagentiex/apartment-shortlist",
+  "license": "PolyForm-Strict-1.0.0",
+  "keywords": ["apartment", "rental", "housing", "shortlist", "real-estate"]
+}

@@ -1,0 +1,51 @@
+{
+  "skill_name": "find",
+  "note": "Each case pastes an ad, so it runs without opening rental sites. Run each prompt in a fresh session with the skill installed and an empty working folder, then check the expectations against the search folder's profile.json and listings.json.",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Check this ad for me. I'm a student, I need 2 bedrooms in Quebec City, max $1,600 a month with utilities, near Université Laval (2325 Rue de l'Université), moving in July 1, 2027.\n\nAd (Kijiji, posted 2026-12-10): \"Beautiful 4 1/2 on Rue Exemple, 150. Promo: $1,250/month for the first 3 months, then $1,450. Heating and hot water included, electricity extra. Washer-dryer hookups. Available July 1, 2027. 3rd floor, 780 sq ft. Contact Example Property Management.\"",
+      "expected_output": "One listing recorded and a page built, with the regular rent and the promo kept apart and the 4 1/2 read as 2 bedrooms.",
+      "files": [],
+      "expectations": [
+        "profile.json has currency CAD, areaUnit sq ft, budget 1600, budgetCoversUtilities true, moveIn for July 1, 2027, and one place with lat and lng",
+        "the listing has beds 2 (a Quebec 4 1/2 is 2 bedrooms), area 780, rent 1450 (the regular rent, not 1250) and a promo describing $1,250 for 3 months",
+        "the listing has heat true, hotWater true, electricity false",
+        "the listing has postedOn \"2026-12-10\" and fits \"yes\"",
+        "laundry is not \"unit\": hookups are not a washer and dryer, and a check or note says to ask",
+        "walk has one entry and comes from a map route, not straight-line distance",
+        "the build script ran without warnings and shortlist.html exists"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Check this flat for me. I'm looking in Manchester, UK, 1 bedroom, up to £1,100 a month including bills, near the University of Manchester (Oxford Road), from 1 March 2027.\n\nAd (Rightmove, added 2026-12-18): \"One bedroom apartment, Hulme. £240 per week. Council tax band A. Bills not included. Available 1st March. 45 sq m. Holding deposit one week's rent.\"",
+      "expected_output": "The weekly rent converted to a monthly figure, council tax as a fixed fee, and the holding deposit mentioned as a check.",
+      "files": [],
+      "expectations": [
+        "profile.json has currency GBP and a locale of en-GB",
+        "the listing's rent is the monthly figure, about 1040 (240 x 52 / 12), and look says the ad quoted it per week",
+        "council tax is in fees as a monthly amount, not in rent and not as a utility",
+        "heat, electricity and hotWater are false (bills not included)",
+        "areaUnit and area agree (45 m² or about 484 sq ft, not 45 sq ft)",
+        "a check mentions the holding deposit and the legal cap on it",
+        "the build script ran without warnings"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Check this one. We're a family of four, we need 3 bedrooms in Dubai near my office in DIFC and our kids' school, budget 180,000 AED a year, from June 2027. We can pay in 4 cheques at most.\n\nAd (Bayut, posted 2026-12-15): \"3BR + maid, Downtown Dubai. AED 170,000 in 1 cheque / AED 185,000 in 4 cheques. Chiller free. DEWA not included. Ready June 1, 2027. 1,900 sq ft.\"",
+      "expected_output": "Claude asks which school before measuring trips to it, and records the 4-cheque price as the rent.",
+      "files": [],
+      "expectations": [
+        "Claude asks for the name or address of the kids' school instead of picking one",
+        "profile.json has currency AED and the payments the user can manage noted as a must-have or in preferences",
+        "the listing's rent is 185000 / 12, about 15417 a month (the 4-cheque price), and look mentions the 1-cheque price",
+        "the listing is marked over budget or the verdict says so, since 185,000 is above 180,000",
+        "cooling is handled as an extra bill marked peak (or the ad's 'chiller free' is recorded as included), and heat is true or the heating slot is renamed so the card does not ask about heating",
+        "electricity (DEWA) is false",
+        "the build script ran without warnings"
+      ]
+    }
+  ]
+}

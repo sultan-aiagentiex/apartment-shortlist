@@ -1,0 +1,13 @@
+{
+  "name": "apartments",
+  "description": "The apartments plugin and its find skill",
+  "owner": { "name": "sultan-aiagentiex" },
+  "plugins": [
+    {
+      "name": "apartments",
+      "source": "./",
+      "license": "PolyForm-Strict-1.0.0",
+      "description": "Find apartments that fit your budget and the places you need to be near, with real monthly costs, travel times and a trust check on every ad"
+    }
+  ]
+}
